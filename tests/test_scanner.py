@@ -87,6 +87,41 @@ class ScanTest(unittest.TestCase):
         self.write("node_modules/pkg/index.js", "console" + ".log(1);\n")
         self.assertEqual(scan(self.root), [])
 
+    def test_os_junk_files_warn(self):
+        (self.root / ".DS_Store").write_bytes(b"\x00\x01")
+        (self.root / "._README.md").write_bytes(b"\x00\x01")
+        self.write("README.md", "# demo\n")
+        findings = scan(self.root)
+        self.assertEqual(sorted(f.path for f in findings),
+                         [".DS_Store", "._README.md"])
+        self.assertTrue(all(f.rule == "os-junk" for f in findings))
+        self.assertEqual(scan(self.root, disabled_rules={"os-junk"}), [])
+
+    def test_case_collision_is_an_error(self):
+        # On a case-insensitive filesystem these two writes land in the
+        # same file, so only assert when both really exist.
+        self.write("docs/Guide.md", "a\n")
+        self.write("docs/guide.md", "b\n")
+        if len(list((self.root / "docs").iterdir())) < 2:
+            self.skipTest("case-insensitive filesystem")
+        findings = [f for f in scan(self.root)
+                    if f.rule == "path-collision"]
+        self.assertEqual(sorted(f.path for f in findings),
+                         ["docs/Guide.md", "docs/guide.md"])
+        self.assertTrue(all(f.severity == "error" for f in findings))
+
+    def test_unicode_normalization_collision(self):
+        import unicodedata
+        nfc = unicodedata.normalize("NFC", "caf\u00e9.md")
+        nfd = unicodedata.normalize("NFD", "caf\u00e9.md")
+        self.write(nfc, "a\n")
+        self.write(nfd, "b\n")
+        if len(list(self.root.iterdir())) < 2:
+            self.skipTest("normalizing filesystem")
+        findings = [f for f in scan(self.root)
+                    if f.rule == "path-collision"]
+        self.assertEqual(len(findings), 2)
+
     def test_large_file_warning(self):
         path = self.root / "blob.bin"
         path.write_bytes(b"\0" * 2048)

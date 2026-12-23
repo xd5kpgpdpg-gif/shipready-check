@@ -11,6 +11,7 @@ import fnmatch
 import os
 import re
 import subprocess
+import unicodedata
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -44,6 +45,11 @@ BINARY_SUFFIXES = {
 
 MAX_TEXT_BYTES = 2 * 1024 * 1024
 DEFAULT_MAX_FILE_BYTES = 5 * 1024 * 1024
+
+# Operating-system metadata that should never be committed. The macOS
+# entries (.DS_Store, AppleDouble ._* sidecars) are the common case for
+# projects developed or released from a Mac.
+OS_JUNK_NAMES = {".DS_Store", "Thumbs.db", "desktop.ini"}
 
 
 @dataclass(frozen=True)
@@ -195,11 +201,43 @@ def scan(
     disabled = disabled_rules or set()
     findings: list[Finding] = []
 
-    for path in sorted(collect_files(root)):
-        if not path.is_file() or path.is_symlink():
-            continue
+    files = [p for p in sorted(collect_files(root))
+             if p.is_file() and not p.is_symlink()]
+
+    # Paths that differ only by letter case, or only by Unicode
+    # normalization form, collide on case-insensitive filesystems such
+    # as the default APFS setup on macOS: one file silently shadows the
+    # other on checkout. Flag every path in a colliding group.
+    if "path-collision" not in disabled:
+        groups: dict[str, list[str]] = {}
+        for path in files:
+            rel = path.relative_to(root).as_posix()
+            if _is_ignored(rel, ignore_globs):
+                continue
+            key = unicodedata.normalize("NFC", rel).casefold()
+            groups.setdefault(key, []).append(rel)
+        for rels in groups.values():
+            if len(rels) > 1:
+                for rel in rels:
+                    findings.append(Finding(
+                        rel, 0, "path-collision", ERROR,
+                        "Path collides with another path on "
+                        "case-insensitive filesystems (default APFS on "
+                        "macOS): " + ", ".join(sorted(rels)),
+                    ))
+
+    for path in files:
         rel = path.relative_to(root).as_posix()
         if _is_ignored(rel, ignore_globs):
+            continue
+
+        if (path.name in OS_JUNK_NAMES or path.name.startswith("._")) \
+                and "os-junk" not in disabled:
+            findings.append(Finding(
+                rel, 0, "os-junk", WARNING,
+                "Operating-system metadata file committed to the "
+                "repository",
+            ))
             continue
 
         name = path.name

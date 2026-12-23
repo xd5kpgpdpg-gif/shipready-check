@@ -10,6 +10,10 @@ build fails before the embarrassing stuff ships:
   `debugger;`, Python breakpoints)
 - **Unresolved merge conflict markers**
 - **Unfinished-work markers** and oversized files, as warnings
+- **OS metadata junk** (`.DS_Store`, AppleDouble `._*` sidecars) and
+  **path collisions** — paths differing only by letter case or Unicode
+  normalization, which silently shadow each other on case-insensitive
+  filesystems such as default APFS on macOS
 
 It respects your `.gitignore` when the target is a Git repository, skips
 vendored and build directories, and prints machine-readable JSON for CI.
@@ -68,6 +72,8 @@ max_file_mib = 5                             # large-file warning threshold
 | `merge-conflict` | error | `<<<<<<<`, `=======`, `>>>>>>>` markers |
 | `unfinished-work` | warning | Unfinished-work markers left at release time |
 | `large-file` | warning | Files over the size threshold that bloat every clone |
+| `os-junk` | warning | `.DS_Store`, AppleDouble `._*`, `Thumbs.db`, `desktop.ini` |
+| `path-collision` | error | Paths colliding on case-insensitive filesystems (default APFS on macOS) |
 
 ## Why another scanner?
 
@@ -102,4 +108,4 @@ MIT. See [LICENSE](LICENSE).
 公开之前拦下泄漏的密钥、误提交的 `.env` 文件、残留的调试语句和未解决的
 合并冲突标记。支持 `--strict`（警告也算失败）和 `--json`（给 CI 用），
 可通过仓库根目录的 `shipready.toml` 配置忽略路径、白名单和关闭的规则。
-需要 Python 3.11 以上，仅用标准库。
+需要 Python 3.11 以上，仅用标准库。还会拦下 `.DS_Store` 等系统垃圾文件，以及在 macOS 默认 APFS（大小写不敏感）上会互相覆盖的路径冲突。
